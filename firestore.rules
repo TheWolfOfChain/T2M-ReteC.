@@ -1,0 +1,122 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global Safety Net (Rule Pillar 1 & 4)
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- Global Reusable Helpers (Phase 3 & 4) ---
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerified() {
+      return isSignedIn() && (
+        request.auth.token.email_verified == true || 
+        request.auth.token.firebase.sign_in_provider == 'google.com'
+      );
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    // --- Newsletter Subscribers Validation & Rules ---
+    function isValidSubscriber(data) {
+      return data.email is string && 
+             data.email.size() <= 128 && 
+             data.email.matches('^[^@]+@[^@]+\\.[^@]+$') && 
+             data.subscribedAt == request.time;
+    }
+
+    match /subscribers/{subscriberId} {
+      allow create: if isValidId(subscriberId) && isValidSubscriber(incoming());
+      
+      // Strict PII Isolation (Rule Pillar 6)
+      allow get: if isVerified() && (existing().email == request.auth.token.email);
+      allow list: if false; // Block query scraping of subscribers list
+      allow update, delete: if false; // Immortal write-once record
+    }
+
+    // --- Swarm Tasks Validation & Rules ---
+    function isValidSwarmTask(data) {
+      return data.keys().hasAll(['title', 'description', 'status', 'difficulty', 'creatorId', 'createdAt']) &&
+             data.keys().size() == 6 &&
+             data.title is string && data.title.size() <= 100 &&
+             data.description is string && data.description.size() <= 500 &&
+             data.status in ['pending', 'processing', 'completed', 'failed'] &&
+             data.difficulty in ['low', 'medium', 'high'] &&
+             data.creatorId == request.auth.uid &&
+             data.createdAt is timestamp;
+    }
+
+    match /swarm_tasks/{taskId} {
+      allow create: if isVerified() && 
+                    isValidId(taskId) && 
+                    isValidSwarmTask(incoming()) && 
+                    incoming().createdAt == request.time && 
+                    incoming().status == 'pending';
+
+      // Secure List Queries (Rule Pillar 8)
+      allow get: if isVerified() && isValidId(taskId) && existing().creatorId == request.auth.uid;
+      allow list: if isVerified() && resource.data.creatorId == request.auth.uid;
+
+      // Tiered Update Logic & Terminal State Locking (Rule Pillar 4 & 6)
+      allow update: if isVerified() && 
+                    isValidId(taskId) && 
+                    isValidSwarmTask(incoming()) && 
+                    existing().creatorId == request.auth.uid && 
+                    incoming().creatorId == existing().creatorId && 
+                    incoming().createdAt == existing().createdAt && 
+                    // Terminal State Lock
+                    existing().status != 'completed' && 
+                    existing().status != 'failed' && 
+                    incoming().diff(existing()).affectedKeys().hasOnly(['status', 'difficulty', 'description', 'title']);
+
+      allow delete: if isVerified() && isValidId(taskId) && existing().creatorId == request.auth.uid;
+    }
+
+    // --- Network Nodes Validation & Rules ---
+    function isValidNetworkNode(data) {
+      return data.keys().hasAll(['name', 'status', 'load', 'ownerId', 'createdAt']) &&
+             data.keys().size() == 5 &&
+             data.name is string && data.name.size() <= 100 &&
+             data.status in ['online', 'offline', 'syncing'] &&
+             data.load is number && data.load >= 0 && data.load <= 100 &&
+             data.ownerId == request.auth.uid &&
+             data.createdAt is timestamp;
+    }
+
+    match /network_nodes/{nodeId} {
+      allow create: if isVerified() && 
+                    isValidId(nodeId) && 
+                    isValidNetworkNode(incoming()) && 
+                    incoming().createdAt == request.time;
+
+      // Secure List Queries (Rule Pillar 8)
+      allow get: if isVerified() && isValidId(nodeId) && existing().ownerId == request.auth.uid;
+      allow list: if isVerified() && resource.data.ownerId == request.auth.uid;
+
+      // Tiered Update Logic & Immutability checks
+      allow update: if isVerified() && 
+                    isValidId(nodeId) && 
+                    isValidNetworkNode(incoming()) && 
+                    existing().ownerId == request.auth.uid && 
+                    incoming().ownerId == existing().ownerId && 
+                    incoming().createdAt == existing().createdAt && 
+                    incoming().diff(existing()).affectedKeys().hasOnly(['status', 'load', 'name']);
+
+      allow delete: if isVerified() && isValidId(nodeId) && existing().ownerId == request.auth.uid;
+    }
+  }
+}

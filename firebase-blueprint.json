@@ -1,0 +1,107 @@
+{
+  "entities": {
+    "newsletter_subscriber": {
+      "title": "Newsletter Subscriber",
+      "description": "Information about users who subscribed to the TA2MA newsletter/ecosystem updates.",
+      "type": "object",
+      "properties": {
+        "email": {
+          "type": "string",
+          "format": "email",
+          "description": "The subscriber's email address.",
+          "maxLength": 128
+        },
+        "subscribedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Timestamp of subscription."
+        }
+      },
+      "required": ["email", "subscribedAt"]
+    },
+    "swarm_task": {
+      "title": "Swarm Task",
+      "description": "An AI computational task dispatched across the TA2MA mesh.",
+      "type": "object",
+      "properties": {
+        "title": {
+          "type": "string",
+          "description": "Short title of the task.",
+          "maxLength": 100
+        },
+        "description": {
+          "type": "string",
+          "description": "Detailed description of the computational payload.",
+          "maxLength": 500
+        },
+        "status": {
+          "type": "string",
+          "enum": ["pending", "processing", "completed", "failed"],
+          "description": "Execution status of the task."
+        },
+        "difficulty": {
+          "type": "string",
+          "enum": ["low", "medium", "high"],
+          "description": "Task complexity level."
+        },
+        "creatorId": {
+          "type": "string",
+          "description": "UID of the user who registered this task.",
+          "maxLength": 128
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Timestamp when task was created."
+        }
+      },
+      "required": ["title", "description", "status", "difficulty", "creatorId", "createdAt"]
+    },
+    "network_node": {
+      "title": "Network Node",
+      "description": "An active decentralized edge computing node on SwarmOS & Reticulum.",
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string",
+          "description": "Human-readable node name/identifier.",
+          "maxLength": 100
+        },
+        "status": {
+          "type": "string",
+          "enum": ["online", "offline", "syncing"],
+          "description": "Connection state of the node."
+        },
+        "load": {
+          "type": "number",
+          "description": "Current percentage CPU/computational load."
+        },
+        "ownerId": {
+          "type": "string",
+          "description": "The UID of the user owning or administering this node.",
+          "maxLength": 128
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Timestamp when node was registered."
+        }
+      },
+      "required": ["name", "status", "load", "ownerId", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/subscribers/{subscriberId}": {
+      "schema": "newsletter_subscriber",
+      "description": "Collection of newsletter subscriptions."
+    },
+    "/swarm_tasks/{taskId}": {
+      "schema": "swarm_task",
+      "description": "Collection of computational tasks managed by DCM."
+    },
+    "/network_nodes/{nodeId}": {
+      "schema": "network_node",
+      "description": "Collection of active swarm computing nodes registered."
+    }
+  }
+}
