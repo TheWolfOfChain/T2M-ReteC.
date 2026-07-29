@@ -1,5 +1,6 @@
 {
-  "name": "Remix: TA2MA LLC",
-  "description": "TA2MA LLC  the AI \u0026 BLOCKCHAIN that actually does things. Built by Anwar Zbir.",
-  "requestFramePermissions": []
+  "name": "TA2MA Protocol - Dev.Chain.Model",
+  "description": "TA2MA LLC - Verifiable AI & Decentralized Blockchain Architecture Protocol.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }
