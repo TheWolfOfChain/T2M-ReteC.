@@ -22,6 +22,10 @@
    - The `load` field must be a number between 0 and 100.
    - Immutability of `ownerId` and `createdAt` during updates.
 
+4. **Demo Requests collection (`/demo_requests/{requestId}`)**:
+   - Visitors can submit a demo request (`create` only) with strict schema validation (`fullName`, `email`, `company`, bounded `interests` array, optional `phone` and `message`) and `createdAt == request.time`.
+   - Reading, listing, updating, and deleting are completely blocked from clients (`false`) to preserve PII isolation.
+
 ---
 
 ## 2. The "Dirty Dozen" Payloads (Attack Payloads)

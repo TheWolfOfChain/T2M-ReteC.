@@ -1,21 +1,13 @@
 import { initializeApp } from 'firebase/app';
 import { getAuth, GoogleAuthProvider, signInWithPopup, signOut } from 'firebase/auth';
-import { 
-  getFirestore, 
-  doc, 
-  getDocFromServer, 
-  collection, 
-  getDocs, 
-  addDoc, 
-  setDoc, 
-  updateDoc, 
-  deleteDoc, 
-  query, 
-  where, 
-  onSnapshot,
-  orderBy,
-  serverTimestamp,
-  Timestamp
+import {
+  getFirestore,
+  doc,
+  getDocFromServer,
+  setDoc,
+  updateDoc,
+  deleteDoc,
+  serverTimestamp
 } from 'firebase/firestore';
 import firebaseConfig from '../../firebase-applet-config.json';
 
@@ -23,13 +15,13 @@ import firebaseConfig from '../../firebase-applet-config.json';
 const app = initializeApp(firebaseConfig);
 
 // Initialize Firestore and Auth
-export const db = getFirestore(app, firebaseConfig.firestoreDatabaseId); /* CRITICAL: The app will break without this line */
+export const db = getFirestore(app, firebaseConfig.firestoreDatabaseId);
 export const auth = getAuth(app);
 
 // Authentication Provider
 export const googleProvider = new GoogleAuthProvider();
 
-// Operation Types for secure error handling
+// Operation Types for structured error handling
 export enum OperationType {
   CREATE = 'create',
   UPDATE = 'update',
@@ -118,16 +110,17 @@ export async function logout() {
 // Newsletter subscription
 export async function subscribeToNewsletter(email: string) {
   const path = 'subscribers';
+  const cleanEmail = email.trim().slice(0, 128);
+  const subscriberId = cleanEmail.replace(/[^a-zA-Z0-9_]/g, '_').slice(0, 128) || ('sub_' + Date.now());
   try {
-    const subscriberId = email.replace(/[^a-zA-Z0-9_]/g, '_');
     const docRef = doc(db, path, subscriberId);
     await setDoc(docRef, {
-      email,
+      email: cleanEmail,
       subscribedAt: serverTimestamp()
     });
     return true;
   } catch (error) {
-    handleFirestoreError(error, OperationType.CREATE, `${path}/${email}`);
+    handleFirestoreError(error, OperationType.CREATE, `${path}/${subscriberId}`);
   }
 }
 
@@ -155,12 +148,16 @@ export interface NetworkNode {
 export async function createSwarmTask(title: string, description: string, difficulty: 'low' | 'medium' | 'high') {
   const path = 'swarm_tasks';
   if (!auth.currentUser) throw new Error("Authentication required");
+  const cleanTitle = title.trim().slice(0, 100);
+  const cleanDescription = description.trim().slice(0, 500);
+  if (!cleanTitle || !cleanDescription) throw new Error("Title and description are required");
+
+  const taskId = 'task_' + Math.random().toString(36).substring(2, 11);
   try {
-    const taskId = 'task_' + Math.random().toString(36).substring(2, 11);
     const docRef = doc(db, path, taskId);
     await setDoc(docRef, {
-      title,
-      description,
+      title: cleanTitle,
+      description: cleanDescription,
       status: 'pending',
       difficulty,
       creatorId: auth.currentUser.uid,
@@ -168,16 +165,23 @@ export async function createSwarmTask(title: string, description: string, diffic
     });
     return taskId;
   } catch (error) {
-    handleFirestoreError(error, OperationType.CREATE, path);
+    handleFirestoreError(error, OperationType.CREATE, `${path}/${taskId}`);
   }
 }
 
 // Update Swarm Task
 export async function updateSwarmTaskFields(taskId: string, fields: Partial<Pick<SwarmTask, 'status' | 'difficulty' | 'description' | 'title'>>) {
   const path = `swarm_tasks/${taskId}`;
+  const sanitizedFields: Partial<Pick<SwarmTask, 'status' | 'difficulty' | 'description' | 'title'>> = { ...fields };
+  if (typeof sanitizedFields.title === 'string') {
+    sanitizedFields.title = sanitizedFields.title.trim().slice(0, 100);
+  }
+  if (typeof sanitizedFields.description === 'string') {
+    sanitizedFields.description = sanitizedFields.description.trim().slice(0, 500);
+  }
   try {
     const docRef = doc(db, 'swarm_tasks', taskId);
-    await updateDoc(docRef, fields);
+    await updateDoc(docRef, sanitizedFields);
   } catch (error) {
     handleFirestoreError(error, OperationType.UPDATE, path);
   }
@@ -198,28 +202,39 @@ export async function deleteSwarmTask(taskId: string) {
 export async function createNetworkNode(name: string, status: 'online' | 'offline' | 'syncing', load: number) {
   const path = 'network_nodes';
   if (!auth.currentUser) throw new Error("Authentication required");
+  const cleanName = name.trim().slice(0, 100);
+  const clampedLoad = Math.max(0, Math.min(100, Number(load) || 0));
+  if (!cleanName) throw new Error("Node name is required");
+
+  const nodeId = 'node_' + Math.random().toString(36).substring(2, 11);
   try {
-    const nodeId = 'node_' + Math.random().toString(36).substring(2, 11);
     const docRef = doc(db, path, nodeId);
     await setDoc(docRef, {
-      name,
+      name: cleanName,
       status,
-      load,
+      load: clampedLoad,
       ownerId: auth.currentUser.uid,
       createdAt: serverTimestamp()
     });
     return nodeId;
   } catch (error) {
-    handleFirestoreError(error, OperationType.CREATE, path);
+    handleFirestoreError(error, OperationType.CREATE, `${path}/${nodeId}`);
   }
 }
 
 // Update Network Node
 export async function updateNetworkNodeFields(nodeId: string, fields: Partial<Pick<NetworkNode, 'status' | 'load' | 'name'>>) {
   const path = `network_nodes/${nodeId}`;
+  const sanitizedFields: Partial<Pick<NetworkNode, 'status' | 'load' | 'name'>> = { ...fields };
+  if (typeof sanitizedFields.name === 'string') {
+    sanitizedFields.name = sanitizedFields.name.trim().slice(0, 100);
+  }
+  if (typeof sanitizedFields.load === 'number') {
+    sanitizedFields.load = Math.max(0, Math.min(100, sanitizedFields.load));
+  }
   try {
     const docRef = doc(db, 'network_nodes', nodeId);
-    await updateDoc(docRef, fields);
+    await updateDoc(docRef, sanitizedFields);
   } catch (error) {
     handleFirestoreError(error, OperationType.UPDATE, path);
   }
@@ -248,18 +263,26 @@ export interface DemoRequest {
 
 // Submit Demo Request
 export async function submitDemoRequest(demoData: DemoRequest) {
-  const path = 'subscribers'; // Storing in subscribers or demo_requests
+  const path = 'demo_requests';
+  const requestId = 'demo_' + Math.random().toString(36).substring(2, 11);
   try {
-    const requestId = 'demo_' + Math.random().toString(36).substring(2, 11);
     const docRef = doc(db, path, requestId);
-    await setDoc(docRef, {
-      ...demoData,
-      type: 'demo_request',
+    const payload: Record<string, any> = {
+      fullName: demoData.fullName.trim().slice(0, 100),
+      email: demoData.email.trim().slice(0, 128),
+      company: demoData.company.trim().slice(0, 100),
+      interests: (demoData.interests || []).slice(0, 10).map(item => String(item).slice(0, 100)),
       createdAt: serverTimestamp()
-    });
+    };
+    if (demoData.phone && demoData.phone.trim()) {
+      payload.phone = demoData.phone.trim().slice(0, 40);
+    }
+    if (demoData.message && demoData.message.trim()) {
+      payload.message = demoData.message.trim().slice(0, 1000);
+    }
+    await setDoc(docRef, payload);
     return true;
   } catch (error) {
-    handleFirestoreError(error, OperationType.CREATE, path);
+    handleFirestoreError(error, OperationType.CREATE, `${path}/${requestId}`);
   }
 }
-

@@ -2,21 +2,18 @@ rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
 
-    // Global Safety Net (Rule Pillar 1 & 4)
+    // Global Safety Net (Rule Pillar 1)
     match /{document=**} {
       allow read, write: if false;
     }
 
-    // --- Global Reusable Helpers (Phase 3 & 4) ---
+    // --- Global Reusable Helpers ---
     function isSignedIn() {
       return request.auth != null;
     }
 
     function isVerified() {
-      return isSignedIn() && (
-        request.auth.token.email_verified == true || 
-        request.auth.token.firebase.sign_in_provider == 'google.com'
-      );
+      return isSignedIn() && request.auth.token.email_verified == true;
     }
 
     function incoming() {
@@ -28,43 +25,71 @@ service cloud.firestore {
     }
 
     function isValidId(id) {
-      return id is string && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+      return id is string && id.size() > 0 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
     }
 
     // --- Newsletter Subscribers Validation & Rules ---
     function isValidSubscriber(data) {
-      return data.email is string && 
-             data.email.size() <= 128 && 
-             data.email.matches('^[^@]+@[^@]+\\.[^@]+$') && 
-             data.subscribedAt == request.time;
+      return data.keys().hasAll(['email', 'subscribedAt']) &&
+             data.keys().hasOnly(['email', 'subscribedAt']) &&
+             data.email is string &&
+             data.email.size() > 0 &&
+             data.email.size() <= 128 &&
+             data.email.matches('^[^@]+@[^@]+\\.[^@]+$') &&
+             data.subscribedAt is timestamp;
     }
 
     match /subscribers/{subscriberId} {
-      allow create: if isValidId(subscriberId) && isValidSubscriber(incoming());
-      
+      allow create: if isValidId(subscriberId) &&
+                    isValidSubscriber(incoming()) &&
+                    incoming().subscribedAt == request.time;
+
       // Strict PII Isolation (Rule Pillar 6)
-      allow get: if isVerified() && (existing().email == request.auth.token.email);
+      allow get: if isVerified() && isValidId(subscriberId) && (existing().email == request.auth.token.email);
       allow list: if false; // Block query scraping of subscribers list
-      allow update, delete: if false; // Immortal write-once record
+      allow update, delete: if false; // Immutable write-once record
+    }
+
+    // --- Demo Requests Validation & Rules ---
+    function isValidDemoRequest(data) {
+      return data.keys().hasAll(['fullName', 'email', 'company', 'interests', 'createdAt']) &&
+             data.keys().hasOnly(['fullName', 'email', 'company', 'phone', 'message', 'interests', 'createdAt']) &&
+             data.fullName is string && data.fullName.size() > 0 && data.fullName.size() <= 100 &&
+             data.email is string && data.email.size() > 0 && data.email.size() <= 128 && data.email.matches('^[^@]+@[^@]+\\.[^@]+$') &&
+             data.company is string && data.company.size() > 0 && data.company.size() <= 100 &&
+             (!('phone' in data) || (data.phone is string && data.phone.size() <= 40)) &&
+             (!('message' in data) || (data.message is string && data.message.size() <= 1000)) &&
+             data.interests is list && data.interests.size() <= 10 &&
+             (data.interests.size() == 0 || data.interests[0] is string) &&
+             data.createdAt is timestamp;
+    }
+
+    match /demo_requests/{requestId} {
+      allow create: if isValidId(requestId) &&
+                    isValidDemoRequest(incoming()) &&
+                    incoming().createdAt == request.time;
+
+      // Strict PII Isolation: write-only lead submission from public portal
+      allow get, list, update, delete: if false;
     }
 
     // --- Swarm Tasks Validation & Rules ---
     function isValidSwarmTask(data) {
       return data.keys().hasAll(['title', 'description', 'status', 'difficulty', 'creatorId', 'createdAt']) &&
-             data.keys().size() == 6 &&
-             data.title is string && data.title.size() <= 100 &&
-             data.description is string && data.description.size() <= 500 &&
+             data.keys().hasOnly(['title', 'description', 'status', 'difficulty', 'creatorId', 'createdAt']) &&
+             data.title is string && data.title.size() > 0 && data.title.size() <= 100 &&
+             data.description is string && data.description.size() > 0 && data.description.size() <= 500 &&
              data.status in ['pending', 'processing', 'completed', 'failed'] &&
              data.difficulty in ['low', 'medium', 'high'] &&
-             data.creatorId == request.auth.uid &&
+             data.creatorId is string && data.creatorId.size() <= 128 && data.creatorId == request.auth.uid &&
              data.createdAt is timestamp;
     }
 
     match /swarm_tasks/{taskId} {
-      allow create: if isVerified() && 
-                    isValidId(taskId) && 
-                    isValidSwarmTask(incoming()) && 
-                    incoming().createdAt == request.time && 
+      allow create: if isVerified() &&
+                    isValidId(taskId) &&
+                    isValidSwarmTask(incoming()) &&
+                    incoming().createdAt == request.time &&
                     incoming().status == 'pending';
 
       // Secure List Queries (Rule Pillar 8)
@@ -72,15 +97,15 @@ service cloud.firestore {
       allow list: if isVerified() && resource.data.creatorId == request.auth.uid;
 
       // Tiered Update Logic & Terminal State Locking (Rule Pillar 4 & 6)
-      allow update: if isVerified() && 
-                    isValidId(taskId) && 
-                    isValidSwarmTask(incoming()) && 
-                    existing().creatorId == request.auth.uid && 
-                    incoming().creatorId == existing().creatorId && 
-                    incoming().createdAt == existing().createdAt && 
+      allow update: if isVerified() &&
+                    isValidId(taskId) &&
+                    isValidSwarmTask(incoming()) &&
+                    existing().creatorId == request.auth.uid &&
+                    incoming().creatorId == existing().creatorId &&
+                    incoming().createdAt == existing().createdAt &&
                     // Terminal State Lock
-                    existing().status != 'completed' && 
-                    existing().status != 'failed' && 
+                    existing().status != 'completed' &&
+                    existing().status != 'failed' &&
                     incoming().diff(existing()).affectedKeys().hasOnly(['status', 'difficulty', 'description', 'title']);
 
       allow delete: if isVerified() && isValidId(taskId) && existing().creatorId == request.auth.uid;
@@ -89,18 +114,18 @@ service cloud.firestore {
     // --- Network Nodes Validation & Rules ---
     function isValidNetworkNode(data) {
       return data.keys().hasAll(['name', 'status', 'load', 'ownerId', 'createdAt']) &&
-             data.keys().size() == 5 &&
-             data.name is string && data.name.size() <= 100 &&
+             data.keys().hasOnly(['name', 'status', 'load', 'ownerId', 'createdAt']) &&
+             data.name is string && data.name.size() > 0 && data.name.size() <= 100 &&
              data.status in ['online', 'offline', 'syncing'] &&
              data.load is number && data.load >= 0 && data.load <= 100 &&
-             data.ownerId == request.auth.uid &&
+             data.ownerId is string && data.ownerId.size() <= 128 && data.ownerId == request.auth.uid &&
              data.createdAt is timestamp;
     }
 
     match /network_nodes/{nodeId} {
-      allow create: if isVerified() && 
-                    isValidId(nodeId) && 
-                    isValidNetworkNode(incoming()) && 
+      allow create: if isVerified() &&
+                    isValidId(nodeId) &&
+                    isValidNetworkNode(incoming()) &&
                     incoming().createdAt == request.time;
 
       // Secure List Queries (Rule Pillar 8)
@@ -108,12 +133,12 @@ service cloud.firestore {
       allow list: if isVerified() && resource.data.ownerId == request.auth.uid;
 
       // Tiered Update Logic & Immutability checks
-      allow update: if isVerified() && 
-                    isValidId(nodeId) && 
-                    isValidNetworkNode(incoming()) && 
-                    existing().ownerId == request.auth.uid && 
-                    incoming().ownerId == existing().ownerId && 
-                    incoming().createdAt == existing().createdAt && 
+      allow update: if isVerified() &&
+                    isValidId(nodeId) &&
+                    isValidNetworkNode(incoming()) &&
+                    existing().ownerId == request.auth.uid &&
+                    incoming().ownerId == existing().ownerId &&
+                    incoming().createdAt == existing().createdAt &&
                     incoming().diff(existing()).affectedKeys().hasOnly(['status', 'load', 'name']);
 
       allow delete: if isVerified() && isValidId(nodeId) && existing().ownerId == request.auth.uid;

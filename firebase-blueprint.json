@@ -19,6 +19,49 @@
       },
       "required": ["email", "subscribedAt"]
     },
+    "demo_request": {
+      "title": "Demo Request",
+      "description": "Enterprise demo and ecosystem contact request submitted via the TA2MA portal.",
+      "type": "object",
+      "properties": {
+        "fullName": {
+          "type": "string",
+          "description": "Full name of the requester.",
+          "maxLength": 100
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "description": "Corporate email address of the requester.",
+          "maxLength": 128
+        },
+        "company": {
+          "type": "string",
+          "description": "Company or organization name.",
+          "maxLength": 100
+        },
+        "phone": {
+          "type": "string",
+          "description": "Optional contact phone number.",
+          "maxLength": 40
+        },
+        "message": {
+          "type": "string",
+          "description": "Optional project details or message.",
+          "maxLength": 1000
+        },
+        "interests": {
+          "type": "array",
+          "description": "Selected areas of interest (max 10 items)."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of the submission."
+        }
+      },
+      "required": ["fullName", "email", "company", "interests", "createdAt"]
+    },
     "swarm_task": {
       "title": "Swarm Task",
       "description": "An AI computational task dispatched across the TA2MA mesh.",
@@ -94,6 +137,10 @@
     "/subscribers/{subscriberId}": {
       "schema": "newsletter_subscriber",
       "description": "Collection of newsletter subscriptions."
+    },
+    "/demo_requests/{requestId}": {
+      "schema": "demo_request",
+      "description": "Collection of enterprise demo requests."
     },
     "/swarm_tasks/{taskId}": {
       "schema": "swarm_task",

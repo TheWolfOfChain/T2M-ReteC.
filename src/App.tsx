@@ -59,9 +59,11 @@ import {
   createNetworkNode,
   updateNetworkNodeFields,
   deleteNetworkNode,
-  submitDemoRequest
+  submitDemoRequest,
+  handleFirestoreError,
+  OperationType
 } from './services/firebase';
-import { collection, query, where, onSnapshot } from 'firebase/firestore';
+import { collection, query, where, limit, onSnapshot } from 'firebase/firestore';
 
 function App() {
   // --- Firebase Integration State ---
@@ -134,7 +136,7 @@ function App() {
 
   // Real-time synchronization of lists
   React.useEffect(() => {
-    if (!user) {
+    if (authLoading || !user) {
       setTasks([]);
       setNodes([]);
       return;
@@ -142,7 +144,8 @@ function App() {
 
     const tasksQuery = query(
       collection(db, 'swarm_tasks'),
-      where('creatorId', '==', user.uid)
+      where('creatorId', '==', user.uid),
+      limit(50)
     );
 
     const unsubscribeTasks = onSnapshot(
@@ -160,13 +163,14 @@ function App() {
         setTasks(loadedTasks);
       },
       (error) => {
-        console.error("Failed to sync tasks", error);
+        handleFirestoreError(error, OperationType.LIST, 'swarm_tasks');
       }
     );
 
     const nodesQuery = query(
       collection(db, 'network_nodes'),
-      where('ownerId', '==', user.uid)
+      where('ownerId', '==', user.uid),
+      limit(50)
     );
 
     const unsubscribeNodes = onSnapshot(
@@ -184,7 +188,7 @@ function App() {
         setNodes(loadedNodes);
       },
       (error) => {
-        console.error("Failed to sync nodes", error);
+        handleFirestoreError(error, OperationType.LIST, 'network_nodes');
       }
     );
 
@@ -192,7 +196,7 @@ function App() {
       unsubscribeTasks();
       unsubscribeNodes();
     };
-  }, [user]);
+  }, [authLoading, user]);
 
   // Auth Action handlers
   const handleLogin = async () => {
